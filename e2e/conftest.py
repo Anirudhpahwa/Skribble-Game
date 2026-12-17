@@ -3,6 +3,10 @@
     cd frontend && npm install
     pip install -r e2e/requirements.txt
     pytest e2e
+
+To test an already running stack (e.g. docker compose) instead, set
+E2E_BASE_URL and E2E_BACKEND_PORT, and start it with TOTAL_ROUNDS=1
+TURN_SECONDS=20 REVEAL_SECONDS=2.
 """
 import os
 import shutil
@@ -18,7 +22,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Separate from the dev ports, so tests run next to a live stack.
 BACKEND_PORT = int(os.environ.get("E2E_BACKEND_PORT", "8100"))
 FRONTEND_PORT = int(os.environ.get("E2E_FRONTEND_PORT", "3100"))
-BASE_URL = f"http://localhost:{FRONTEND_PORT}"
+EXTERNAL_URL = os.environ.get("E2E_BASE_URL")
+BASE_URL = EXTERNAL_URL or f"http://localhost:{FRONTEND_PORT}"
 
 
 def wait_for_port(port, timeout=60):
@@ -65,6 +70,9 @@ class Backend:
 
 @pytest.fixture(scope="session")
 def backend():
+    if EXTERNAL_URL:
+        yield None
+        return
     assert not port_is_busy(BACKEND_PORT), f"port {BACKEND_PORT} is already in use"
     server = Backend()
     server.start()
@@ -74,6 +82,9 @@ def backend():
 
 @pytest.fixture(scope="session")
 def frontend():
+    if EXTERNAL_URL:
+        yield
+        return
     assert not port_is_busy(FRONTEND_PORT), f"port {FRONTEND_PORT} is already in use"
     frontend_dir = os.path.join(ROOT, "frontend")
     next_cli = [shutil.which("node"), "node_modules/next/dist/bin/next"]

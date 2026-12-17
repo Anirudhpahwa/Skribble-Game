@@ -29,6 +29,16 @@ class Player:
         self.score = 0
         self.connected = False
 
+    def to_record(self) -> dict:
+        return dict(vars(self))
+
+    @classmethod
+    def from_record(cls, record: dict) -> "Player":
+        player = cls(record["username"])
+        vars(player).update(record)
+        player.connected = False  # sockets never survive a restart
+        return player
+
     def to_public(self) -> dict:
         return {
             "id": self.id,
@@ -86,6 +96,29 @@ class Room:
         self.game = Game()
         self.game.next_turn(self.players, now)
 
+    def to_record(self) -> dict:
+        """Everything needed to rebuild the room, secrets included."""
+        return {
+            "code": self.code,
+            "status": self.status,
+            "createdAt": self.created_at,
+            "players": [p.to_record() for p in self.players],
+            "strokes": self.canvas.strokes,
+            "game": dict(vars(self.game)) if self.game else None,
+        }
+
+    @classmethod
+    def from_record(cls, record: dict) -> "Room":
+        room = cls(record["code"])
+        room.status = record["status"]
+        room.created_at = record["createdAt"]
+        room.players = [Player.from_record(p) for p in record["players"]]
+        room.canvas = Canvas(record["strokes"])
+        if record["game"]:
+            room.game = Game()
+            vars(room.game).update(record["game"])
+        return room
+
     def to_public(self, viewer_id: Optional[str] = None) -> dict:
         return {
             "game": self.game.to_public(viewer_id, time.time()) if self.game else None,
@@ -108,6 +141,11 @@ class RoomManager:
         player = room.add_player(username)
         self.rooms[code] = room
         return room, player
+
+    def restore(self, records) -> List[Room]:
+        restored = [Room.from_record(record) for record in records]
+        self.rooms.update({room.code: room for room in restored})
+        return restored
 
     def get_room(self, code: str) -> Room:
         room = self.rooms.get(code.strip().upper())

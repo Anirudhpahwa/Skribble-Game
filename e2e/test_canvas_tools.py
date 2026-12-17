@@ -10,11 +10,11 @@ def sent_strokes(page):
     frames = []
     page.on(
         "websocket",
-        lambda ws: ws.on("framesent", lambda data: frames.append(json.loads(data))),
+        lambda ws: "/ws/" in ws.url and ws.on("framesent", lambda data: frames.append(json.loads(data))),
     )
     page.reload()
     expect(page.get_by_test_id("board")).to_be_visible()
-    return lambda: [f for f in frames if f["type"] == "stroke"]
+    return lambda: [f for f in frames if f.get("type") == "stroke"]
 
 
 def test_eraser_and_brush_size_sync(new_player):

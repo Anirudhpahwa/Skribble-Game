@@ -5,6 +5,7 @@ from typing import Dict, Optional
 
 from rooms.hub import hub
 from rooms.room_manager import Player, Room
+from rooms.storage import store
 
 MAX_CHAT = 100
 
@@ -22,6 +23,7 @@ class Engine:
             return
         relay = room.canvas.apply(message)
         if relay:
+            store.mark_dirty(room)
             # The drawer has already painted strokes; undo/clear go to all so
             # every client applies them in the server's order.
             await hub.broadcast(room, relay, exclude=player.id if relay["type"] == "stroke" else None)
@@ -91,8 +93,14 @@ class Engine:
             await self._publish_turn(room)
         else:
             room.status = "finished"
+            await store.save_match(room)
             await self._announce(room, "Game over!")
             await hub.broadcast_state(room)
+
+    def resume(self, room: Room) -> None:
+        """Re-arm the timer of a game restored from storage."""
+        if room.status == "playing":
+            self.schedule(room)
 
     def shutdown(self) -> None:
         for timer in self.timers.values():

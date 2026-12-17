@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 from rooms.engine import engine
 from rooms.hub import hub
 from rooms.room_manager import RoomError, room_manager
+from rooms.storage import store
 
 router = APIRouter()
 
@@ -36,6 +37,7 @@ def session(room, player) -> dict:
 @router.post("/create")
 async def create_room(request: CreateRoomRequest):
     room, player = room_manager.create_room(clean_username(request.username))
+    store.mark_dirty(room)
     return session(room, player)
 
 

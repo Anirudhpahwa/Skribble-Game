@@ -4,6 +4,7 @@ from typing import Dict, Optional
 from fastapi import WebSocket
 
 from rooms.room_manager import Room
+from rooms.storage import store
 
 REPLACED = 4000
 
@@ -52,6 +53,8 @@ class Hub:
                 pass
 
     async def broadcast_state(self, room: Room) -> None:
+        # Every change to a room passes through here, so persist it too.
+        store.mark_dirty(room)
         # Built per player: only some of them may see the word.
         for player_id in list(self.connections.get(room.code, {})):
             await self.send(room, player_id, {"type": "state", "room": room.to_public(player_id)})
