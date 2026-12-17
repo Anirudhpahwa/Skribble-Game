@@ -41,10 +41,10 @@ async def websocket_endpoint(websocket: WebSocket, room_code: str):
             return
 
         await hub.attach(room, player.id, websocket)
-        player.connected = True
+        await engine.player_joined(room, player)
         await hub.broadcast_state(room)
         # Replay the drawing so late joiners and reconnects see the same canvas.
-        await websocket.send_json({"type": "canvas", "strokes": room.canvas.strokes})
+        await hub.send(room, player.id, {"type": "canvas", "strokes": room.canvas.strokes})
 
         while True:
             message = await receive_message(websocket)
@@ -58,4 +58,4 @@ async def websocket_endpoint(websocket: WebSocket, room_code: str):
         if player and hub.detach(room, player.id, websocket):
             player.connected = False
             await hub.broadcast_state(room)
-            await engine.player_left(room, player)
+            engine.watch(room, player)

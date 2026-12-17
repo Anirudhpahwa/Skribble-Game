@@ -6,7 +6,7 @@
 
 To test an already running stack (e.g. docker compose) instead, set
 E2E_BASE_URL and E2E_BACKEND_PORT, and start it with TOTAL_ROUNDS=1
-TURN_SECONDS=20 REVEAL_SECONDS=2.
+TURN_SECONDS=20 REVEAL_SECONDS=2 DISCONNECT_GRACE_SECONDS=3.
 """
 import os
 import shutil
@@ -57,6 +57,7 @@ class Backend:
                 "TOTAL_ROUNDS": "1",
                 "TURN_SECONDS": "20",
                 "REVEAL_SECONDS": "2",
+                "DISCONNECT_GRACE_SECONDS": "3",
             },
         )
         wait_for_port(BACKEND_PORT)

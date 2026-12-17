@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
+import ConnectionBanner from '@/components/ConnectionBanner';
 import { api } from '@/services/api';
 import { loadSession } from '@/services/session';
 import { useRoomSocket } from '@/services/useRoomSocket';
@@ -37,8 +38,6 @@ export default function LobbyPage() {
     }
   };
 
-  const problem = error ?? (connection === 'closed' ? 'Disconnected from the room.' : null);
-
   return (
     <div className="min-h-screen flex flex-col items-center justify-center bg-gray-900 p-4">
       <div className="w-full max-w-md space-y-6 bg-gray-800 rounded-xl shadow-xl p-6">
@@ -47,9 +46,10 @@ export default function LobbyPage() {
           <p className="text-gray-300">Room Code: <span data-testid="room-code">{roomCode}</span></p>
         </div>
 
-        {problem && (
+        <ConnectionBanner connection={connection} />
+        {error && (
           <div role="alert" className="p-3 bg-red-900/20 border border-red-500 text-red-300 rounded-md">
-            {problem}
+            {error}
           </div>
         )}
 
@@ -70,7 +70,7 @@ export default function LobbyPage() {
           </ul>
         </div>
 
-        {!room ? (
+        {connection === 'gone' ? null : !room ? (
           <p className="text-center text-gray-400">Connecting...</p>
         ) : room.hostId === session?.playerId ? (
           <button

@@ -28,6 +28,7 @@ class Player:
         self.is_host = is_host
         self.score = 0
         self.connected = False
+        self.away = False  # gone for longer than the reconnect grace period
 
     def to_record(self) -> dict:
         return dict(vars(self))
@@ -71,6 +72,25 @@ class Room:
             return player
         return None
 
+    def remove_player(self, player: Player) -> None:
+        self.players.remove(player)
+        if player.is_host:
+            player.is_host = False
+            self.pass_host()
+
+    def pass_host(self) -> None:
+        """Give the host role to someone who is actually here."""
+        current = next((p for p in self.players if p.is_host), None)
+        if current and current.connected:
+            return
+        heir = next((p for p in self.players if p.connected), None)
+        if not heir and not current:
+            heir = next(iter(self.players), None)
+        if heir:
+            if current:
+                current.is_host = False
+            heir.is_host = True
+
     def add_player(self, username: str) -> Player:
         if self.status != "lobby":
             raise RoomError("The game has already started", 409)
@@ -88,6 +108,8 @@ class Room:
             raise RoomError("Only the host can start the game", 403)
         if self.status == "playing":
             raise RoomError("The game has already started", 409)
+        for gone in [p for p in self.players if p.away and not p.connected]:
+            self.remove_player(gone)
         if len(self.players) < MIN_PLAYERS:
             raise RoomError(f"At least {MIN_PLAYERS} players are needed", 409)
         for each in self.players:
@@ -146,6 +168,9 @@ class RoomManager:
         restored = [Room.from_record(record) for record in records]
         self.rooms.update({room.code: room for room in restored})
         return restored
+
+    def delete_room(self, code: str) -> None:
+        self.rooms.pop(code, None)
 
     def get_room(self, code: str) -> Room:
         room = self.rooms.get(code.strip().upper())

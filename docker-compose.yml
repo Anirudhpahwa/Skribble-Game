@@ -27,6 +27,7 @@ services:
       - TOTAL_ROUNDS=${TOTAL_ROUNDS:-3}
       - TURN_SECONDS=${TURN_SECONDS:-60}
       - REVEAL_SECONDS=${REVEAL_SECONDS:-5}
+      - DISCONNECT_GRACE_SECONDS=${DISCONNECT_GRACE_SECONDS:-20}
     depends_on:
       postgres:
         condition: service_healthy

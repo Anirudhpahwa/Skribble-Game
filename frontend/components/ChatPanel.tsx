@@ -13,7 +13,8 @@ const STYLES: Record<ChatMessage['kind'], string> = {
 interface ChatPanelProps {
   messages: ChatMessage[];
   placeholder: string;
-  onSend: (text: string) => void;
+  /** Returns false if the message could not be sent. */
+  onSend: (text: string) => boolean;
 }
 
 export default function ChatPanel({ messages, placeholder, onSend }: ChatPanelProps) {
@@ -26,9 +27,7 @@ export default function ChatPanel({ messages, placeholder, onSend }: ChatPanelPr
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!text.trim()) return;
-    onSend(text);
-    setText('');
+    if (text.trim() && onSend(text)) setText('');
   };
 
   return (

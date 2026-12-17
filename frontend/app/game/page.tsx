@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Canvas from '@/components/Canvas';
 import ChatPanel from '@/components/ChatPanel';
+import ConnectionBanner from '@/components/ConnectionBanner';
 import DrawingToolbar from '@/components/DrawingToolbar';
 import GameHeader from '@/components/GameHeader';
 import PlayerList from '@/components/PlayerList';
@@ -39,18 +40,28 @@ export default function GameScreen() {
     else router.replace(`/?room=${roomCode}`);
   }, [router]);
 
+  // e.g. the server restarted without storage, or the game never began.
+  useEffect(() => {
+    if (room?.status === 'lobby') router.replace(`/lobby/${room.roomCode}`);
+  }, [room, router]);
+
   if (!room || !room.game) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center p-4">
         <h1 className="text-2xl font-bold">Scribble Arena</h1>
-        <p className="mt-4">{connection === 'closed' ? 'Could not connect to the room.' : 'Loading game...'}</p>
+        <div className="mt-4">
+          <ConnectionBanner connection={connection} />
+          {connection !== 'gone' && <p className="mt-2">Loading game...</p>}
+        </div>
       </div>
     );
   }
 
   const { game } = room;
   const youId = session!.playerId;
-  const isDrawer = room.status === 'playing' && game.phase === 'drawing' && game.drawerId === youId;
+  // Never draw while offline: the others would not see it.
+  const isDrawer =
+    connection === 'open' && room.status === 'playing' && game.phase === 'drawing' && game.drawerId === youId;
   const drawerName = room.players.find((p) => p.id === game.drawerId)?.username ?? 'Someone';
   const ranking = [...room.players].sort((a, b) => b.score - a.score);
 
@@ -63,6 +74,7 @@ export default function GameScreen() {
       </div>
 
       <div className="w-full max-w-[800px] space-y-3">
+        <ConnectionBanner connection={connection} />
         {room.status === 'finished' ? (
           <div className="bg-gray-800 rounded-xl p-6 text-center space-y-4">
             <h2 className="text-2xl font-bold">Game over</h2>
