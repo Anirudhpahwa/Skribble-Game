@@ -43,8 +43,18 @@ class Hub:
                 # receive loop will detach it.
                 pass
 
+    async def send(self, room: Room, player_id: str, message: dict) -> None:
+        websocket = self.connections.get(room.code, {}).get(player_id)
+        if websocket:
+            try:
+                await websocket.send_json(message)
+            except Exception:
+                pass
+
     async def broadcast_state(self, room: Room) -> None:
-        await self.broadcast(room, {"type": "state", "room": room.to_public()})
+        # Built per player: only some of them may see the word.
+        for player_id in list(self.connections.get(room.code, {})):
+            await self.send(room, player_id, {"type": "state", "room": room.to_public(player_id)})
 
 
 hub = Hub()

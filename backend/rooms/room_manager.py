@@ -4,6 +4,7 @@ import time
 from typing import Dict, List, Optional
 
 from rooms.drawing import Canvas
+from rooms.game import MIN_PLAYERS, Game
 
 MAX_PLAYERS = 8
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O or 1/I
@@ -45,6 +46,7 @@ class Room:
         self.status = "lobby"  # lobby, playing, finished
         self.created_at = time.time()
         self.canvas = Canvas()
+        self.game: Optional[Game] = None
 
     @property
     def host_id(self) -> Optional[str]:
@@ -70,15 +72,23 @@ class Room:
         self.players.append(player)
         return player
 
-    def start(self, player: Player) -> None:
+    def start(self, player: Player, now: float) -> None:
+        """Begin a game from the lobby, or a rematch after one has finished."""
         if not player.is_host:
             raise RoomError("Only the host can start the game", 403)
-        if self.status != "lobby":
+        if self.status == "playing":
             raise RoomError("The game has already started", 409)
+        if len(self.players) < MIN_PLAYERS:
+            raise RoomError(f"At least {MIN_PLAYERS} players are needed", 409)
+        for each in self.players:
+            each.score = 0
         self.status = "playing"
+        self.game = Game()
+        self.game.next_turn(self.players, now)
 
-    def to_public(self) -> dict:
+    def to_public(self, viewer_id: Optional[str] = None) -> dict:
         return {
+            "game": self.game.to_public(viewer_id, time.time()) if self.game else None,
             "roomCode": self.code,
             "players": [p.to_public() for p in self.players],
             "hostId": self.host_id,

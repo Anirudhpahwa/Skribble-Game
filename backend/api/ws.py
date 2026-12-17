@@ -2,6 +2,7 @@ import json
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from rooms.engine import engine
 from rooms.hub import hub
 from rooms.room_manager import RoomError, room_manager
 
@@ -47,15 +48,14 @@ async def websocket_endpoint(websocket: WebSocket, room_code: str):
 
         while True:
             message = await receive_message(websocket)
-            relay = room.canvas.apply(message)
-            if relay:
-                # The sender has already painted strokes; undo/clear go to all
-                # so every client applies them in the server's order.
-                skip = player.id if relay["type"] == "stroke" else None
-                await hub.broadcast(room, relay, exclude=skip)
+            if message.get("type") == "chat":
+                await engine.chat(room, player, message.get("text"))
+            else:
+                await engine.draw(room, player, message)
     except WebSocketDisconnect:
         pass
     finally:
         if player and hub.detach(room, player.id, websocket):
             player.connected = False
             await hub.broadcast_state(room)
+            await engine.player_left(room, player)

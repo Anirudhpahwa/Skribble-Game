@@ -44,7 +44,15 @@ class Backend:
         self.process = subprocess.Popen(
             [sys.executable, "-m", "uvicorn", "main:app", "--port", str(BACKEND_PORT), "--log-level", "warning"],
             cwd=os.path.join(ROOT, "backend"),
-            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "CORS_ORIGINS": BASE_URL},
+            env={
+                **os.environ,
+                "PYTHONDONTWRITEBYTECODE": "1",
+                "CORS_ORIGINS": BASE_URL,
+                # One short game: 1 round, turns long enough to draw and guess.
+                "TOTAL_ROUNDS": "1",
+                "TURN_SECONDS": "20",
+                "REVEAL_SECONDS": "2",
+            },
         )
         wait_for_port(BACKEND_PORT)
 

@@ -1,6 +1,7 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from rooms.engine import engine
 from rooms.hub import hub
 from rooms.room_manager import RoomError, room_manager
 
@@ -65,8 +66,7 @@ async def start_game(room_code: str, request: StartGameRequest):
         player = room.authenticate(request.playerId, request.token)
         if not player:
             raise RoomError("Invalid player session", 403)
-        room.start(player)
+        await engine.start(room, player)
     except RoomError as error:
         raise HTTPException(status_code=error.status_code, detail=error.message)
-    await hub.broadcast_state(room)
     return {"success": True}

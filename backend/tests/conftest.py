@@ -13,9 +13,19 @@ def client():
     from main import app
     from rooms.room_manager import room_manager
 
+    from rooms.engine import engine
+
     room_manager.rooms.clear()
     with TestClient(app) as test_client:
         yield test_client
+        test_client.portal.call(engine.shutdown)
+
+
+def start_game(client, host):
+    response = client.post(
+        f"/rooms/{host['roomCode']}/start", json={"playerId": host["playerId"], "token": host["token"]}
+    )
+    assert response.status_code == 200, response.text
 
 
 def create_room(client, username="alice"):

@@ -1,4 +1,4 @@
-from conftest import auth, create_room, join_room, receive_until
+from conftest import auth, create_room, join_room, receive_until, start_game
 
 
 def stroke(stroke_id="s1", points=([10, 10], [20, 30]), color="#ff0000", size=4):
@@ -16,7 +16,13 @@ def test_strokes_reach_every_other_client(client):
         for socket, session in zip((a, b, c), [host, *guests]):
             auth(socket, session)
             receive_until(socket, "canvas")
+        start_game(client, host)
+        for socket in (a, b, c):
+            receive_until(socket, "state", lambda m: m["room"]["status"] == "playing")
 
+        # Only the drawer (the host takes the first turn) can draw.
+        b.send_json(stroke("intruder"))
+        b.send_json({"type": "clear"})
         a.send_json(stroke())
         for socket in (b, c):
             assert receive_until(socket, "stroke") == stroke()
@@ -29,16 +35,18 @@ def test_strokes_reach_every_other_client(client):
 def test_late_joiner_receives_the_whole_drawing(client):
     host = create_room(client)
     code = host["roomCode"]
+    late = join_room(client, code)  # in the room, but not connected yet
     with client.websocket_connect(f"/ws/{code}") as a:
         auth(a, host)
         receive_until(a, "canvas")
+        start_game(client, host)
+        receive_until(a, "state", lambda m: m["room"]["status"] == "playing")
         a.send_json(stroke(points=[[1, 1], [2, 2]]))
         a.send_json(stroke(points=[[3, 3]]))  # same stroke, next batch
         a.send_json(stroke("s2"))
         a.send_json({"type": "undo"})
         receive_until(a, "undo")
 
-        late = join_room(client, code)
         with client.websocket_connect(f"/ws/{code}") as b:
             auth(b, late)
             canvas = receive_until(b, "canvas")
@@ -48,9 +56,12 @@ def test_late_joiner_receives_the_whole_drawing(client):
 
 def test_malformed_drawing_messages_are_ignored(client):
     host = create_room(client)
+    join_room(client, host["roomCode"])
     with client.websocket_connect(f"/ws/{host['roomCode']}") as a:
         auth(a, host)
         receive_until(a, "canvas")
+        start_game(client, host)
+        receive_until(a, "state", lambda m: m["room"]["status"] == "playing")
         for bad in (
             stroke(color="red"),
             stroke(size=999),

@@ -8,6 +8,8 @@ interface CanvasProps {
   color: string;
   size: number;
   isEraser: boolean;
+  /** True for everyone but the current drawer. */
+  disabled: boolean;
   /** Receives this client's drawing, at most once per animation frame. */
   onSegment: (segment: Stroke) => void;
 }
@@ -21,7 +23,7 @@ function eraserCursor(size: number) {
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${d / 2} ${d / 2}, crosshair`;
 }
 
-export default function Canvas({ board, color, size, isEraser, onSegment }: CanvasProps) {
+export default function Canvas({ board, color, size, isEraser, disabled, onSegment }: CanvasProps) {
   const stroke = useRef<{ id: string; color: string; size: number } | null>(null);
   const pending = useRef<Point[]>([]);
   const frame = useRef(0);
@@ -38,6 +40,13 @@ export default function Canvas({ board, color, size, isEraser, onSegment }: Canv
   };
 
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
+
+  // The turn can end mid-stroke; drop whatever is unsent.
+  useEffect(() => {
+    if (!disabled) return;
+    stroke.current = null;
+    pending.current = [];
+  }, [disabled]);
 
   const addPoints = (event: PointerEvent<HTMLCanvasElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -67,9 +76,9 @@ export default function Canvas({ board, color, size, isEraser, onSegment }: Canv
       height={BOARD_HEIGHT}
       data-testid="board"
       className="block w-full h-auto bg-white rounded-xl shadow-lg touch-none"
-      style={{ cursor: isEraser ? eraserCursor(size) : 'crosshair' }}
+      style={{ cursor: disabled ? 'default' : isEraser ? eraserCursor(size) : 'crosshair' }}
       onPointerDown={(event) => {
-        if (event.button !== 0) return;
+        if (disabled || event.button !== 0) return;
         event.currentTarget.setPointerCapture(event.pointerId);
         stroke.current = { id: Math.random().toString(36).slice(2, 12), color: isEraser ? '#ffffff' : color, size };
         addPoints(event);

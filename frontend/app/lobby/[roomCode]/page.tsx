@@ -75,10 +75,10 @@ export default function LobbyPage() {
         ) : room.hostId === session?.playerId ? (
           <button
             onClick={handleStart}
-            disabled={isStarting}
+            disabled={isStarting || room.players.length < 2}
             className="w-full px-6 py-3 bg-green-600 text-white font-medium rounded-lg hover:bg-green-700 disabled:opacity-50"
           >
-            {isStarting ? 'Starting...' : 'Start Game'}
+            {isStarting ? 'Starting...' : room.players.length < 2 ? 'Waiting for players...' : 'Start Game'}
           </button>
         ) : (
           <p className="text-center text-gray-400">Waiting for host to start the game...</p>

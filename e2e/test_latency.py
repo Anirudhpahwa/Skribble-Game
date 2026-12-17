@@ -32,6 +32,10 @@ async def connect(session):
 async def measure(host, guests):
     sender = await connect(host)
     receivers = [await connect(guest) for guest in guests]
+    # Only the drawer can draw, and the host has the first turn.
+    await asyncio.to_thread(
+        post, f"/rooms/{host['roomCode']}/start", {k: host[k] for k in ("playerId", "token")}
+    )
     samples = []
 
     async def next_stroke(socket):
