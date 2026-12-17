@@ -1,117 +1,106 @@
-from typing import Dict, List, Optional
-from uuid import uuid4
+"""Room and player-session state."""
+import secrets
 import time
+from typing import Dict, List, Optional
+
+MAX_PLAYERS = 8
+CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O or 1/I
+
+
+class RoomError(Exception):
+    """A room operation that cannot be done. `status_code` maps to HTTP."""
+
+    def __init__(self, message: str, status_code: int = 400):
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+
+
+class Player:
+    def __init__(self, username: str, is_host: bool = False):
+        self.id = secrets.token_hex(8)
+        # Secret proof of identity. Player ids are public, tokens never are.
+        self.token = secrets.token_urlsafe(24)
+        self.username = username
+        self.is_host = is_host
+        self.score = 0
+        self.connected = False
+
+    def to_public(self) -> dict:
+        return {
+            "id": self.id,
+            "username": self.username,
+            "score": self.score,
+            "isHost": self.is_host,
+            "connected": self.connected,
+        }
+
 
 class Room:
-    def __init__(self, room_code: str, host_id: str, host_username: str):
-        self.room_code = room_code
-        self.host_id = host_id
-        self.players = [{
-            "id": host_id,
-            "username": host_username,
-            "score": 0,
-            "is_host": True
-        }]
+    def __init__(self, code: str):
+        self.code = code
+        self.players: List[Player] = []
         self.status = "lobby"  # lobby, playing, finished
         self.created_at = time.time()
-    
-    def add_player(self, player_id: str, username: str) -> bool:
-        # Check if player already exists
-        for player in self.players:
-            if player["id"] == player_id:
-                return False
-        
-        # Add new player
-        self.players.append({
-            "id": player_id,
-            "username": username,
-            "score": 0,
-            "is_host": False
-        })
-        return True
-    
-    def remove_player(self, player_id: str) -> bool:
-        for i, player in enumerate(self.players):
-            if player["id"] == player_id:
-                # Don't allow removing host
-                if player["is_host"]:
-                    return False
-                self.players.pop(i)
-                return True
-        return False
-    
-    def get_player(self, player_id: str) -> Optional[dict]:
-        for player in self.players:
-            if player["id"] == player_id:
-                return player
+
+    @property
+    def host_id(self) -> Optional[str]:
+        return next((p.id for p in self.players if p.is_host), None)
+
+    def get_player(self, player_id: str) -> Optional[Player]:
+        return next((p for p in self.players if p.id == player_id), None)
+
+    def authenticate(self, player_id: str, token: str) -> Optional[Player]:
+        player = self.get_player(player_id)
+        if player and secrets.compare_digest(player.token.encode(), token.encode()):
+            return player
         return None
-    
-    def start_game(self) -> bool:
+
+    def add_player(self, username: str) -> Player:
         if self.status != "lobby":
-            return False
+            raise RoomError("The game has already started", 409)
+        if len(self.players) >= MAX_PLAYERS:
+            raise RoomError("Room is full", 409)
+        if any(p.username.lower() == username.lower() for p in self.players):
+            raise RoomError("That username is taken in this room", 409)
+        player = Player(username, is_host=not self.players)
+        self.players.append(player)
+        return player
+
+    def start(self, player: Player) -> None:
+        if not player.is_host:
+            raise RoomError("Only the host can start the game", 403)
+        if self.status != "lobby":
+            raise RoomError("The game has already started", 409)
         self.status = "playing"
-        return True
-    
-    def to_dict(self) -> dict:
+
+    def to_public(self) -> dict:
         return {
-            "room_code": self.room_code,
-            "players": self.players,
-            "host_id": self.host_id,
+            "roomCode": self.code,
+            "players": [p.to_public() for p in self.players],
+            "hostId": self.host_id,
             "status": self.status,
-            "created_at": self.created_at
         }
+
 
 class RoomManager:
     def __init__(self):
         self.rooms: Dict[str, Room] = {}
-    
-    def create_room(self, username: str) -> Room:
-        # Generate a unique room code
-        room_code = str(uuid4())[:8].upper()
-        host_id = str(uuid4())
-        
-        room = Room(room_code, host_id, username)
-        self.rooms[room_code] = room
-        return room
-    
-    def join_room(self, room_code: str, username: str) -> Optional[Room]:
-        room = self.rooms.get(room_code)
-        if not room:
-            return None
-        
-        # Check if room is full or already playing
-        if room.status != "lobby":
-            return None
-        
-        player_id = str(uuid4())
-        if room.add_player(player_id, username):
-            return room
-        return None
-    
-    def get_room(self, room_code: str) -> Optional[Room]:
-        return self.rooms.get(room_code)
-    
-    def start_game(self, room_code: str, player_id: str) -> bool:
-        room = self.rooms.get(room_code)
-        if not room:
-            return False
-        
-        # Check if player is host
-        host_player = room.get_player(player_id)
-        if not host_player or not host_player["is_host"]:
-            return False
-        
-        return room.start_game()
-    
-    def delete_empty_rooms(self):
-        # Clean up empty rooms (optional)
-        to_delete = []
-        for room_code, room in self.rooms.items():
-            if len(room.players) == 0:
-                to_delete.append(room_code)
-        
-        for room_code in to_delete:
-            del self.rooms[room_code]
 
-# Global room manager instance
+    def create_room(self, username: str) -> tuple:
+        code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(6))
+        while code in self.rooms:
+            code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(6))
+        room = Room(code)
+        player = room.add_player(username)
+        self.rooms[code] = room
+        return room, player
+
+    def get_room(self, code: str) -> Room:
+        room = self.rooms.get(code.strip().upper())
+        if not room:
+            raise RoomError("Room not found", 404)
+        return room
+
+
 room_manager = RoomManager()

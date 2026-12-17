@@ -7,8 +7,10 @@ import ChatPanel from '@/components/ChatPanel';
 import DrawingToolbar from '@/components/DrawingToolbar';
 import * as React from 'react';
 import { useState, useEffect } from 'react';
-import { useRouter, usePathname, useSearchParams } from 'next/navigation';
-import { api } from '@/services/api';
+import { useRouter } from 'next/navigation';
+import { loadSession } from '@/services/session';
+import { useRoomSocket } from '@/services/useRoomSocket';
+import type { Session } from '@/services/types';
 
 type Point = { x: number; y: number };
 type Stroke = {
@@ -17,28 +19,16 @@ type Stroke = {
   size: number;
 };
 
-interface Player {
-  id: string;
-  name: string;
-  score: number;
-  isDrawing?: boolean;
-}
-
 export default function GameScreen() {
   // Hooks MUST be called at the top level
-  const searchParams = useSearchParams();
   const router = useRouter();
-  const pathname = usePathname();
+  const [session, setSession] = useState<Session | null>(null);
+  const canvasRef = React.useRef<HTMLCanvasElement>(null);
   
   const [round, setRound] = useState(1);
   const [timeLeft, setTimeLeft] = useState(60);
   const [word, setWord] = useState('_____');
-  const [players, setPlayers] = useState<Player[]>([]);
   const [chatMessages, setChatMessages] = useState([]);
-  const [hostId, setHostId] = useState('');
-  const [status, setStatus] = useState<'lobby' | 'playing' | 'finished'>('lobby');
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
 
   // Drawing state
   const [strokes, setStrokes] = useState<Stroke[]>([]);
@@ -49,11 +39,6 @@ export default function GameScreen() {
   const [brushColor, setBrushColor] = useState<string>('#000000');
   const [brushSize, setBrushSize] = useState<number>(3);
    
-  // For multiplayer room tracking (not used for drawing sync yet)
-  const [roomCode, setRoomCode] = useState<string>('');
-  const [username, setUsername] = useState<string>('');
-  const [playerId, setPlayerId] = useState<string>('');
-
   // Drawing event handlers
   const handleStart = React.useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -65,13 +50,33 @@ export default function GameScreen() {
     setCurrentSize(brushSize);
   }, [toolMode, brushColor, brushSize]);
 
-  const handleMove = React.useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (currentStroke.length === 0) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    setCurrentStroke(prev => [...prev, { x, y }]);
-  }, [currentStroke]);
+    const handleMove = React.useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
+      console.log("HANDLE MOVE TRIGGERED");
+      
+      if (currentStroke.length === 0) return;
+
+      const rect = e.currentTarget.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+
+      console.log("DRAW MOVE", x, y);
+
+      const lastPoint = currentStroke[currentStroke.length - 1];
+      if (lastPoint) {
+        console.log("SENDING DRAW");
+        send({
+          type: "draw",
+          x0: lastPoint.x,
+          y0: lastPoint.y,
+          x1: x,
+          y1: y,
+          color: brushColor,
+          size: brushSize
+        });
+      }
+
+      setCurrentStroke(prev => [...prev, { x, y }]);
+    }, [currentStroke, brushColor, brushSize]);
 
   const handleEnd = React.useCallback(() => {
     if (currentStroke.length === 0) return;
@@ -99,101 +104,35 @@ export default function GameScreen() {
     });
   };
 
-  // Load initial data from localStorage or query params
-  useEffect(() => {
-    // Try to get roomCode from query params (when coming from lobby)
-    const paramRoomCode = searchParams.get('roomCode');
-    if (paramRoomCode) {
-      setRoomCode(paramRoomCode);
-    }
+  const drawLine = (data: { x0: number; y0: number; x1: number; y1: number; color: string; size: number }) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
     
-    // Try to get username and playerId from localStorage
-    const storedUsername = localStorage.getItem('username');
-    const storedPlayerId = localStorage.getItem('playerId');
-    if (storedUsername) {
-      setUsername(storedUsername);
-    }
-    if (storedPlayerId) {
-      setPlayerId(storedPlayerId);
-    }
+    ctx.strokeStyle = data.color;
+    ctx.lineWidth = data.size;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     
-    // Fetch room info if we have a roomCode
-    if (roomCode) {
-      fetchRoomInfo();
-    }
-  }, [searchParams, roomCode]);
-
-  // Poll for room updates every 3 seconds
-  useEffect(() => {
-    if (!roomCode) return;
-    const interval = setInterval(fetchRoomInfo, 3000);
-    return () => clearInterval(interval);
-  }, [roomCode]);
-
-  const fetchRoomInfo = async () => {
-    if (!roomCode) return;
-    setIsLoading(true);
-    try {
-      const response = await api.getRoom(roomCode);
-      setPlayers(response.players);
-      setHostId(response.hostId);
-      setStatus(response.status);
-      
-      // Update local username if not set (should already be set)
-      if (!username && response.players.length > 0) {
-        // Find our player by ID if we have playerId
-        if (playerId) {
-          const player = response.players.find((p: { id: string }) => p.id === playerId);
-          if (player) {
-            setUsername(player.username);
-            localStorage.setItem('username', player.username);
-          }
-        } else {
-          // If we don't have playerId, take the first player (should not happen in practice)
-          setUsername(response.players[0].username);
-          localStorage.setItem('username', response.players[0].username);
-          setPlayerId(response.players[0].id);
-          localStorage.setItem('playerId', response.players[0].id);
-        }
-      }
-      
-      // If game started, we're already in the game screen
-      // In a full implementation, we'd handle game logic here
-    } catch (err: unknown) {
-      const errorMessage = err instanceof Error ? err.message : 'Unknown error';
-      setError('Failed to fetch room info: ' + errorMessage);
-    } finally {
-      setIsLoading(false);
-    }
+    ctx.beginPath();
+    ctx.moveTo(data.x0, data.y0);
+    ctx.lineTo(data.x1, data.y1);
+    ctx.stroke();
   };
 
-  if (isLoading && players.length === 0) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-gray-900 text-gray-100 p-4">
-        <div className="text-center">
-          <h1 className="text-2xl font-bold">Scribble Arena</h1>
-          <p className="mt-4">Loading game...</p>
-        </div>
-      </div>
-    );
-  }
+  const { room, send } = useRoomSocket(session, (message) => {
+    if (message.type === 'draw') drawLine(message as any);
+  });
 
-  if (error) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-gray-900 text-gray-100 p-4">
-        <div className="text-center">
-          <h1 className="text-2xl font-bold">Scribble Arena</h1>
-          <p className="mt-4">{error}</p>
-          <button
-            onClick={() => window.location.href = '/'}
-            className="mt-6 px-4 py-2 bg-blue-600 text-white font-medium rounded-md hover:bg-blue-700"
-          >
-            Return to Lobby
-          </button>
-        </div>
-      </div>
-    );
-  }
+  useEffect(() => {
+    const roomCode = new URLSearchParams(window.location.search).get('roomCode') ?? '';
+    const stored = loadSession(roomCode);
+    if (stored) setSession(stored);
+    else router.replace(`/?room=${roomCode}`);
+  }, [router]);
+
+  const players = (room?.players ?? []).map(p => ({ id: p.id, name: p.username, score: p.score }));
 
   return (
     <div className="min-h-screen flex flex-col">

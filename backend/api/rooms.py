@@ -1,96 +1,72 @@
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
-from typing import Optional, List
-from rooms.room_manager import room_manager
+from pydantic import BaseModel, Field
+
+from rooms.hub import hub
+from rooms.room_manager import RoomError, room_manager
 
 router = APIRouter()
 
-class CreateRoomRequest(BaseModel):
-    username: str
 
-class CreateRoomResponse(BaseModel):
-    roomCode: str
-    playerId: str
+class CreateRoomRequest(BaseModel):
+    username: str = Field(max_length=20)
+
 
 class JoinRoomRequest(BaseModel):
     roomCode: str
-    username: str
+    username: str = Field(max_length=20)
 
-class JoinRoomResponse(BaseModel):
-    playerId: str
-    players: List[dict]
-
-class RoomInfoResponse(BaseModel):
-    roomCode: str
-    players: List[dict]
-    hostId: str
-    status: str
 
 class StartGameRequest(BaseModel):
     playerId: str
+    token: str
 
-class StartGameResponse(BaseModel):
-    success: bool
 
-@router.post("/create", response_model=CreateRoomResponse)
+def clean_username(username: str) -> str:
+    username = username.strip()
+    if not username:
+        raise HTTPException(status_code=400, detail="Username is required")
+    return username
+
+
+def session(room, player) -> dict:
+    return {"roomCode": room.code, "playerId": player.id, "token": player.token}
+
+
+@router.post("/create")
 async def create_room(request: CreateRoomRequest):
-    """Create a new room"""
-    if not request.username or len(request.username.strip()) == 0:
-        raise HTTPException(status_code=400, detail="Username is required")
-    
-    room = room_manager.create_room(request.username.strip())
-    return CreateRoomResponse(
-        roomCode=room.room_code,
-        playerId=room.host_id
-    )
+    room, player = room_manager.create_room(clean_username(request.username))
+    return session(room, player)
 
-@router.post("/join", response_model=JoinRoomResponse)
+
+@router.post("/join")
 async def join_room(request: JoinRoomRequest):
-    """Join an existing room"""
-    if not request.roomCode or len(request.roomCode.strip()) == 0:
-        raise HTTPException(status_code=400, detail="Room code is required")
-    
-    if not request.username or len(request.username.strip()) == 0:
-        raise HTTPException(status_code=400, detail="Username is required")
-    
-    room = room_manager.join_room(request.roomCode.strip().upper(), request.username.strip())
-    if not room:
-        raise HTTPException(status_code=404, detail="Room not found or cannot join")
-    
-    # Find the player ID for the username we just added
-    player_id = None
-    for player in room.players:
-        if player["username"] == request.username.strip():
-            player_id = player["id"]
-            break
-    
-    return JoinRoomResponse(
-        playerId=player_id,
-        players=room.players
-    )
+    username = clean_username(request.username)
+    try:
+        room = room_manager.get_room(request.roomCode)
+        player = room.add_player(username)
+    except RoomError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.message)
+    await hub.broadcast_state(room)
+    return session(room, player)
 
-@router.get("/{room_code}", response_model=RoomInfoResponse)
+
+@router.get("/{room_code}")
 async def get_room(room_code: str):
-    """Get room information"""
-    room = room_manager.get_room(room_code.strip().upper())
-    if not room:
-        raise HTTPException(status_code=404, detail="Room not found")
-    
-    return RoomInfoResponse(
-        roomCode=room.room_code,
-        players=room.players,
-        hostId=room.host_id,
-        status=room.status
-    )
+    try:
+        return room_manager.get_room(room_code).to_public()
+    except RoomError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.message)
 
-class StartGameRequest(BaseModel):
-    playerId: str
 
-@router.post("/{room_code}/start", response_model=StartGameResponse)
+@router.post("/{room_code}/start")
 async def start_game(room_code: str, request: StartGameRequest):
-    """Start the game (host only)"""
-    success = room_manager.start_game(room_code.strip().upper(), request.playerId)
-    if not success:
-        raise HTTPException(status_code=400, detail="Cannot start game")
-    
-    return StartGameResponse(success=True)
+    try:
+        room = room_manager.get_room(room_code)
+        player = room.authenticate(request.playerId, request.token)
+        if not player:
+            raise RoomError("Invalid player session", 403)
+        room.start(player)
+    except RoomError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.message)
+    await hub.broadcast_state(room)
+    return {"success": True}

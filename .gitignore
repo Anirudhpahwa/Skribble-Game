@@ -1,5 +1,5 @@
 # Dependencies
-/node_modules
+node_modules/
 /.pnp
 .pnp.js
 
@@ -7,7 +7,7 @@
 /coverage
 
 # Next.js
-/.next
+.next/
 /out
 
 # Production
@@ -38,9 +38,6 @@ build
 *.manifest
 *.spec
 
-# Docker
-.dockerignore
-
 # IDE
 .vscode/
 .idea/
@@ -61,3 +58,6 @@ Thumbs.db
 
 # Environment variables (keep .env.example as template)
 .env
+
+# TypeScript
+*.tsbuildinfo
