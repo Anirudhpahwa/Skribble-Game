@@ -3,6 +3,8 @@ import secrets
 import time
 from typing import Dict, List, Optional
 
+from rooms.drawing import Canvas
+
 MAX_PLAYERS = 8
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O or 1/I
 
@@ -42,6 +44,7 @@ class Room:
         self.players: List[Player] = []
         self.status = "lobby"  # lobby, playing, finished
         self.created_at = time.time()
+        self.canvas = Canvas()
 
     @property
     def host_id(self) -> Optional[str]:

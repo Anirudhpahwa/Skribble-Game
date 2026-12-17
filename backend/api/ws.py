@@ -42,11 +42,17 @@ async def websocket_endpoint(websocket: WebSocket, room_code: str):
         await hub.attach(room, player.id, websocket)
         player.connected = True
         await hub.broadcast_state(room)
+        # Replay the drawing so late joiners and reconnects see the same canvas.
+        await websocket.send_json({"type": "canvas", "strokes": room.canvas.strokes})
 
         while True:
             message = await receive_message(websocket)
-            if message.get("type") == "draw":
-                await hub.broadcast(room, message, exclude=player.id)
+            relay = room.canvas.apply(message)
+            if relay:
+                # The sender has already painted strokes; undo/clear go to all
+                # so every client applies them in the server's order.
+                skip = player.id if relay["type"] == "stroke" else None
+                await hub.broadcast(room, relay, exclude=skip)
     except WebSocketDisconnect:
         pass
     finally:

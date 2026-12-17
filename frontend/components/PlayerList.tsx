@@ -1,27 +1,21 @@
-interface Player {
-  id: string;
-  name: string;
-  score: number;
-  isDrawing?: boolean;
-}
-interface PlayerListProps {
-  players: Player[];
-}
+import type { Player } from '@/services/types';
 
-export default function PlayerList({ players }: PlayerListProps) {
+export default function PlayerList({ players, youId }: { players: Player[]; youId?: string }) {
   return (
-    <div className="bg-gray-800 rounded-xl shadow-lg w-64 p-4 space-y-3">
+    <div className="bg-gray-800 rounded-xl shadow-lg p-4">
       <h2 className="text-lg font-semibold text-center mb-2">Players</h2>
-      <div className="space-y-2">
-        {players.map(p => (
-          <div key={p.id} className={`flex items-center p-2 rounded ${p.isDrawing ? 'bg-yellow-900/20' : 'transparent'}`}>
-            <div className="w-2 h-2 rounded-full bg-gray-400"></div>
-            <span className="ml-2 flex-1 text-sm">{p.name}</span>
-            <span className="text-sm font-medium">{p.score}</span>
-            {p.isDrawing && <span className="ml-2 px-1 py-0.5 text-xs bg-yellow-400">Drawing</span>}
-          </div>
+      <ul className="space-y-2">
+        {players.map((player) => (
+          <li key={player.id} className="flex items-center gap-2 p-2 rounded bg-gray-900/40">
+            <span className={`w-2 h-2 rounded-full ${player.connected ? 'bg-green-400' : 'bg-gray-500'}`} />
+            <span className="flex-1 text-sm truncate">
+              {player.username}
+              {player.id === youId && ' (you)'}
+            </span>
+            <span className="text-sm font-medium">{player.score}</span>
+          </li>
         ))}
-      </div>
+      </ul>
     </div>
   );
 }
