@@ -1,27 +1,63 @@
 'use client';
 
-import { PointerEvent, useRef } from 'react';
-import { BOARD_HEIGHT, BOARD_WIDTH, Board, Stroke } from '@/services/board';
+import { PointerEvent, useEffect, useRef } from 'react';
+import { BOARD_HEIGHT, BOARD_WIDTH, Board, Point, Stroke } from '@/services/board';
 
 interface CanvasProps {
   board: Board;
   color: string;
   size: number;
-  /** Receives every piece of a stroke drawn on this client. */
+  isEraser: boolean;
+  /** Receives this client's drawing, at most once per animation frame. */
   onSegment: (segment: Stroke) => void;
 }
 
-export default function Canvas({ board, color, size, onSegment }: CanvasProps) {
-  const strokeRef = useRef<string | null>(null);
+const MAX_BATCH = 500; // matches the server's per-message limit
 
-  const emit = (event: PointerEvent<HTMLCanvasElement>) => {
+/** A ring the size of the eraser, so you can see what it will remove. */
+function eraserCursor(size: number) {
+  const d = Math.min(Math.max(size, 8), 40);
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='${d}' height='${d}'><circle cx='${d / 2}' cy='${d / 2}' r='${d / 2 - 1}' fill='white' fill-opacity='0.6' stroke='black'/></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${d / 2} ${d / 2}, crosshair`;
+}
+
+export default function Canvas({ board, color, size, isEraser, onSegment }: CanvasProps) {
+  const stroke = useRef<{ id: string; color: string; size: number } | null>(null);
+  const pending = useRef<Point[]>([]);
+  const frame = useRef(0);
+  const send = useRef(onSegment);
+  send.current = onSegment;
+
+  // Painting is immediate; network messages are batched per frame.
+  const flush = () => {
+    cancelAnimationFrame(frame.current);
+    frame.current = 0;
+    while (stroke.current && pending.current.length) {
+      send.current({ ...stroke.current, points: pending.current.splice(0, MAX_BATCH) });
+    }
+  };
+
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+
+  const addPoints = (event: PointerEvent<HTMLCanvasElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
-    // The element is scaled to fit the screen; send board coordinates.
-    const x = ((event.clientX - rect.left) * BOARD_WIDTH) / rect.width;
-    const y = ((event.clientY - rect.top) * BOARD_HEIGHT) / rect.height;
-    const segment: Stroke = { id: strokeRef.current!, color, size, points: [[x, y]] };
-    board.add(segment);
-    onSegment(segment);
+    // Coalesced events keep fast strokes smooth without extra handlers.
+    const events = event.nativeEvent.getCoalescedEvents?.() ?? [];
+    const points = (events.length ? events : [event.nativeEvent]).map(
+      // The element is scaled to fit the screen; send board coordinates.
+      (e): Point => [
+        ((e.clientX - rect.left) * BOARD_WIDTH) / rect.width,
+        ((e.clientY - rect.top) * BOARD_HEIGHT) / rect.height,
+      ],
+    );
+    board.add({ ...stroke.current!, points });
+    pending.current.push(...points);
+    if (!frame.current) frame.current = requestAnimationFrame(flush);
+  };
+
+  const end = () => {
+    flush();
+    stroke.current = null;
   };
 
   return (
@@ -30,16 +66,17 @@ export default function Canvas({ board, color, size, onSegment }: CanvasProps) {
       width={BOARD_WIDTH}
       height={BOARD_HEIGHT}
       data-testid="board"
-      className="block w-full h-auto bg-white rounded-xl shadow-lg cursor-crosshair touch-none"
+      className="block w-full h-auto bg-white rounded-xl shadow-lg touch-none"
+      style={{ cursor: isEraser ? eraserCursor(size) : 'crosshair' }}
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         event.currentTarget.setPointerCapture(event.pointerId);
-        strokeRef.current = Math.random().toString(36).slice(2, 12);
-        emit(event);
+        stroke.current = { id: Math.random().toString(36).slice(2, 12), color: isEraser ? '#ffffff' : color, size };
+        addPoints(event);
       }}
-      onPointerMove={(event) => strokeRef.current && emit(event)}
-      onPointerUp={() => (strokeRef.current = null)}
-      onPointerCancel={() => (strokeRef.current = null)}
+      onPointerMove={(event) => stroke.current && addPoints(event)}
+      onPointerUp={end}
+      onPointerCancel={end}
     />
   );
 }

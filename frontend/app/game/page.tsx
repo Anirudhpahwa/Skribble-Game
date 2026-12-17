@@ -51,8 +51,9 @@ export default function GameScreen() {
       <div className="w-full max-w-[800px] space-y-3">
         <Canvas
           board={board}
-          color={isEraser ? '#ffffff' : color}
+          color={color}
           size={size}
+          isEraser={isEraser}
           onSegment={(segment) => send({ type: 'stroke', ...segment })}
         />
         <DrawingToolbar

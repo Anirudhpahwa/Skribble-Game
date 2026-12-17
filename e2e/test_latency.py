@@ -4,6 +4,7 @@ import json
 import statistics
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 import websockets
 
@@ -52,7 +53,9 @@ async def measure(host, guests):
 def test_stroke_relay_to_seven_clients_is_fast(backend):
     host = post("/rooms/create", {"username": "p0"})
     guests = [post("/rooms/join", {"roomCode": host["roomCode"], "username": f"p{i}"}) for i in range(1, 8)]
-    samples = asyncio.run(measure(host, guests))
+    # Own thread: Playwright's sync API already runs a loop on this one.
+    with ThreadPoolExecutor(1) as pool:
+        samples = pool.submit(asyncio.run, measure(host, guests)).result()
     median, p95 = statistics.median(samples), statistics.quantiles(samples, n=20)[-1]
     print(f"\nrelay to 7 clients: median {median:.1f} ms, p95 {p95:.1f} ms")
     assert median < 50

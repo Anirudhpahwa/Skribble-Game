@@ -2,8 +2,9 @@ from playwright.sync_api import expect
 
 from conftest import create_room, join_room
 
+# Empty while the board is not on screen yet, so waits keep polling.
 PIXEL = """([x, y]) => Array.from(
-    document.querySelector('[data-testid=board]').getContext('2d').getImageData(x, y, 1, 1).data
+    document.querySelector('[data-testid=board]')?.getContext('2d').getImageData(x, y, 1, 1).data ?? []
 ).slice(0, 3)"""
 
 

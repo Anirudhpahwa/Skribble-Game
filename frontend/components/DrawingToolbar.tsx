@@ -1,7 +1,5 @@
 "use client";
 
-import { useState } from 'react';
-
 interface DrawingToolbarProps {
   color: string;
   onColorChange: (c: string) => void;
@@ -42,8 +40,10 @@ export default function DrawingToolbar({
         {colors.map(c => (
           <button
             key={c}
+            aria-label={`Colour ${c}`}
+            aria-pressed={!isEraser && color === c}
             onClick={() => onColorChange(c)}
-             className={`w-8 h-8 rounded border-2 ${color === c ? 'border-yellow-400' : 'border-gray-500'}`}
+             className={`w-8 h-8 rounded border-2 ${!isEraser && color === c ? 'border-yellow-400' : 'border-gray-500'}`}
             style={{ backgroundColor: c }}
           />
         ))}
@@ -53,9 +53,10 @@ export default function DrawingToolbar({
       <div className="flex items-center gap-2">
         <span className="text-sm font-medium text-gray-300">Size:</span>
         <input
+          aria-label="Brush size"
           type="range"
           min={1}
-          max={20}
+          max={40}
           value={brushSize}
           onChange={e => onBrushSizeChange(Number(e.target.value))}
           className="w-24"
@@ -67,6 +68,7 @@ export default function DrawingToolbar({
       <div className="flex items-center gap-2">
         <button
           onClick={onToggleEraser}
+          aria-pressed={isEraser}
           className={`px-3 py-1.5 text-sm font-medium rounded ${isEraser ? 'bg-yellow-500 text-white' : 'bg-gray-600 text-gray-200'} hover:${isEraser ? 'bg-yellow-600' : 'bg-gray-500'}`}
         >
           Eraser
