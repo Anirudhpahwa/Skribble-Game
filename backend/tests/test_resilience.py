@@ -121,3 +121,16 @@ def test_a_stalled_client_does_not_delay_the_others():
             hub.detach(room, player, socket)
 
     asyncio.run(scenario())
+
+
+def test_host_is_kept_while_still_inside_the_grace_period(client, monkeypatch):
+    """Changing page drops the host's socket briefly; others connect meanwhile."""
+    monkeypatch.setattr(engine_module, "GRACE_SECONDS", 5)
+    host = create_room(client)
+    guest = join_room(client, host["roomCode"])
+    host_context, _ = connect(client, host)
+    close(host_context)
+    guest_context, _ = connect(client, guest)
+    room = client.get(f"/rooms/{host['roomCode']}").json()
+    close(guest_context)  # before asserting, so a failure can't hang teardown
+    assert room["hostId"] == host["playerId"]

@@ -79,9 +79,9 @@ class Room:
             self.pass_host()
 
     def pass_host(self) -> None:
-        """Give the host role to someone who is actually here."""
+        """Move the host role once the host is really gone, not just blinking."""
         current = next((p for p in self.players if p.is_host), None)
-        if current and current.connected:
+        if current and (current.connected or not current.away):
             return
         heir = next((p for p in self.players if p.connected), None)
         if not heir and not current:
